@@ -131,6 +131,7 @@ def build_imposed_pdf(
     imposition_data: dict,
     options: ImposedPdfOptions,
 ) -> Path:
+    """Render an imposed 2-up PDF from an input PDF using calculated sheet layouts."""
     src_path = Path(input_pdf_path)
     out_path = Path(output_pdf_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -54,6 +54,7 @@ def export_imposition_pdf(
     binding="Grampo ao meio",
     include_diagrams=True,
 ):
+    """Generate a technical A4 imposition summary report PDF with sheet diagrams."""
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 

@@ -69,6 +69,7 @@ def impose_booklet(
     flip_mode: str = "long_edge",
     cover_lock: bool = True,
 ) -> dict:
+    """Calculate booklet sheet imposition for saddle-stitch or perfect-bound workflows."""
     if isinstance(page_count, bool) or not isinstance(page_count, int) or page_count < 1:
         raise ValueError("O número de páginas deve ser maior que zero.")
     if signature_size not in (4, 8, 16, 32):
