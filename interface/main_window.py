@@ -1,6 +1,7 @@
 from pathlib import Path
 import fitz  # PyMuPDF
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -8,6 +9,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
+    QGraphicsDropShadowEffect,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -16,7 +18,9 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -91,8 +95,8 @@ class _ImposedPdfTask(QRunnable):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("BOOKLET PLANNER — Imposição Gráfica")
-        self.resize(1240, 860)
+        self.setWindowTitle("Booklet Planner — Imposição Gráfica")
+        self.resize(1300, 900)
 
         self.data = None
         self.page_count = 0
@@ -110,67 +114,175 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(APP_STYLE)
         self.calculate()
 
+    @staticmethod
+    def _apply_card_shadow(widget: QWidget):
+        shadow = QGraphicsDropShadowEffect(widget)
+        shadow.setBlurRadius(18)
+        shadow.setOffset(0, 3)
+        shadow.setColor(QColor(15, 23, 42, 18))
+        widget.setGraphicsEffect(shadow)
+
+    @staticmethod
+    def _create_brand_pixmap() -> QPixmap:
+        pm = QPixmap(40, 40)
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#1d4ed8"))
+        painter.drawRoundedRect(0, 0, 40, 40, 10, 10)
+
+        # Ícone vetorial de livro/caderno aberto
+        painter.setPen(QPen(QColor("#ffffff"), 1.8))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(9, 11, 11, 18, 2, 2)
+        painter.drawRoundedRect(20, 11, 11, 18, 2, 2)
+        painter.drawLine(12, 16, 17, 16)
+        painter.drawLine(12, 20, 17, 20)
+        painter.drawLine(23, 16, 28, 16)
+        painter.drawLine(23, 20, 28, 20)
+        painter.end()
+        return pm
+
+    @staticmethod
+    def _make_summary_divider() -> QFrame:
+        line = QFrame()
+        line.setObjectName("SummaryDivider")
+        line.setFrameShape(QFrame.Shape.VLine)
+        return line
+
+    @staticmethod
+    def _make_dark_metric(sub_text: str) -> tuple[QVBoxLayout, QLabel]:
+        box = QVBoxLayout()
+        box.setContentsMargins(4, 2, 4, 2)
+        box.setSpacing(1)
+        val = QLabel("—")
+        val.setObjectName("MetricValueDark")
+        sub = QLabel(sub_text)
+        sub.setObjectName("MetricSubDark")
+        box.addWidget(val)
+        box.addWidget(sub)
+        return box, val
+
     def _build_ui(self):
         root = QWidget()
         self.setCentralWidget(root)
-        main = QVBoxLayout(root)
-        main.setContentsMargins(22, 18, 22, 18)
-        main.setSpacing(12)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        # Cabeçalho + ações principais
-        header = QHBoxLayout()
+        # TopBar branca de largura total
+        top_bar = QFrame()
+        top_bar.setObjectName("TopBar")
+        top_layout = QHBoxLayout(top_bar)
+        top_layout.setContentsMargins(24, 12, 24, 12)
+        top_layout.setSpacing(14)
+
+        icon_lbl = QLabel()
+        icon_lbl.setPixmap(self._create_brand_pixmap())
+        icon_lbl.setFixedSize(40, 40)
+        icon_lbl.setStyleSheet("background: transparent;")
+        top_layout.addWidget(icon_lbl)
+
         titlebox = QVBoxLayout()
-        title = QLabel("BOOKLET PLANNER")
-        title.setObjectName("Title")
+        titlebox.setSpacing(1)
+        title = QLabel("Booklet Planner")
+        title.setObjectName("AppTitle")
         subtitle = QLabel("Imposição inteligente para revistas grampeadas e coladas (lombada quadrada)")
         subtitle.setObjectName("Muted")
         titlebox.addWidget(title)
         titlebox.addWidget(subtitle)
-        header.addLayout(titlebox)
-        header.addStretch()
-
-        self.load_pdf_btn = QPushButton("Carregar PDF")
-        self.load_pdf_btn.setObjectName("Secondary")
-        self.load_pdf_btn.clicked.connect(self.load_pdf)
-        header.addWidget(self.load_pdf_btn)
+        top_layout.addLayout(titlebox)
+        top_layout.addStretch()
 
         self.export_btn = QPushButton("Exportar relatório PDF")
-        self.export_btn.setObjectName("Secondary")
+        self.export_btn.setObjectName("Outline")
         self.export_btn.clicked.connect(self.export_report_pdf)
         self.export_btn.setEnabled(False)
-        header.addWidget(self.export_btn)
+        top_layout.addWidget(self.export_btn)
 
-        self.generate_imposed_btn = QPushButton("Gerar PDF Imposto")
+        self.generate_imposed_btn = QPushButton("Gerar PDF imposto")
+        self.generate_imposed_btn.setObjectName("DarkPrimary")
         self.generate_imposed_btn.clicked.connect(self.generate_imposed_pdf)
         self.generate_imposed_btn.setEnabled(False)
-        header.addWidget(self.generate_imposed_btn)
-        main.addLayout(header)
+        top_layout.addWidget(self.generate_imposed_btn)
 
-        # Painel de controlos
+        outer.addWidget(top_bar)
+
+        # Conteúdo principal
+        content = QWidget()
+        main = QVBoxLayout(content)
+        main.setContentsMargins(24, 16, 24, 12)
+        main.setSpacing(12)
+        outer.addWidget(content, 1)
+
+        # Cartão 01: Configuração da imposição
         controls = QFrame()
-        controls.setObjectName("Panel")
-        grid = QGridLayout(controls)
-        grid.setContentsMargins(16, 14, 16, 14)
+        controls.setObjectName("Card")
+        self._apply_card_shadow(controls)
+        controls_layout = QVBoxLayout(controls)
+        controls_layout.setContentsMargins(18, 14, 18, 14)
+        controls_layout.setSpacing(12)
 
-        grid.addWidget(QLabel("PDF carregado"), 0, 0)
-        self.pdf_label = QLabel("Nenhum PDF selecionado (modo contagem)")
-        self.pdf_label.setObjectName("Muted")
-        grid.addWidget(self.pdf_label, 1, 0)
+        # Cabeçalho do Cartão 01
+        c1_head = QHBoxLayout()
+        c1_head.setSpacing(10)
+        badge1 = QLabel("01")
+        badge1.setObjectName("StepBadge")
+        title1 = QLabel("Configuração da imposição")
+        title1.setObjectName("CardTitle")
+        hint1 = QLabel("Arquivo, papel e acabamento")
+        hint1.setObjectName("Muted")
+        c1_head.addWidget(badge1)
+        c1_head.addWidget(title1)
+        c1_head.addStretch()
+        c1_head.addWidget(hint1)
+        controls_layout.addLayout(c1_head)
 
-        grid.addWidget(QLabel("Número de páginas"), 0, 1)
+        # Grade de campos (2 linhas × 4 colunas)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(6)
+
+        lbl_pdf = QLabel("PDF carregado")
+        lbl_pdf.setObjectName("FieldLabel")
+        lbl_pages = QLabel("Número de páginas")
+        lbl_pages.setObjectName("FieldLabel")
+        lbl_bind = QLabel("Tipo de encadernação")
+        lbl_bind.setObjectName("FieldLabel")
+        lbl_sig = QLabel("Caderno / Lombada")
+        lbl_sig.setObjectName("FieldLabel")
+
+        grid.addWidget(lbl_pdf, 0, 0)
+        grid.addWidget(lbl_pages, 0, 1)
+        grid.addWidget(lbl_bind, 0, 2)
+        grid.addWidget(lbl_sig, 0, 3)
+
+        pdf_row = QHBoxLayout()
+        pdf_row.setSpacing(8)
+        self.pdf_label = QLabel("Modo contagem · Sem PDF")
+        self.pdf_label.setObjectName("StatusBox")
+        self.pdf_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.load_pdf_btn = QPushButton("Carregar PDF")
+        self.load_pdf_btn.setObjectName("Outline")
+        self.load_pdf_btn.clicked.connect(self.load_pdf)
+        pdf_row.addWidget(self.pdf_label, 1)
+        pdf_row.addWidget(self.load_pdf_btn)
+        grid.addLayout(pdf_row, 1, 0)
+
         self.pages_input = QSpinBox()
         self.pages_input.setRange(1, 10000)
         self.pages_input.setValue(22)
         self.pages_input.valueChanged.connect(lambda _v: self._debounce.start())
         grid.addWidget(self.pages_input, 1, 1)
 
-        grid.addWidget(QLabel("Tipo de encadernação"), 0, 2)
         self.binding_combo = QComboBox()
         self.binding_combo.addItems(["Grampo ao meio", "Lombada quadrada (colada)"])
         self.binding_combo.currentIndexChanged.connect(self._on_binding_changed)
         grid.addWidget(self.binding_combo, 1, 2)
 
         sig_box = QHBoxLayout()
+        sig_box.setSpacing(8)
         self.sig_combo = QComboBox()
         self.sig_combo.addItems(["4 págs.", "8 págs.", "16 págs.", "32 págs."])
         self.sig_combo.setCurrentText("16 págs.")
@@ -184,12 +296,24 @@ class MainWindow(QMainWindow):
         self.spine_input.setValue(3.0)
         self.spine_input.valueChanged.connect(lambda _v: self._debounce.start())
 
-        sig_box.addWidget(self.sig_combo)
-        sig_box.addWidget(self.spine_input)
-        grid.addWidget(QLabel("Caderno / Lombada"), 0, 3)
+        sig_box.addWidget(self.sig_combo, 1)
+        sig_box.addWidget(self.spine_input, 1)
         grid.addLayout(sig_box, 1, 3)
 
-        grid.addWidget(QLabel("Formato de papel (saída)"), 2, 0)
+        lbl_paper = QLabel("Formato de papel (saída)")
+        lbl_paper.setObjectName("FieldLabel")
+        lbl_dims = QLabel("Dimensões personalizadas")
+        lbl_dims.setObjectName("FieldLabel")
+        lbl_finish = QLabel("Acabamento")
+        lbl_finish.setObjectName("FieldLabel")
+        lbl_manual = QLabel("Brancas manuais (opcional)")
+        lbl_manual.setObjectName("FieldLabel")
+
+        grid.addWidget(lbl_paper, 2, 0)
+        grid.addWidget(lbl_dims, 2, 1)
+        grid.addWidget(lbl_finish, 2, 2)
+        grid.addWidget(lbl_manual, 2, 3)
+
         self.output_paper_combo = QComboBox()
         self.output_paper_combo.addItems(list(PAPER_SIZES_MM.keys()) + ["Personalizado"])
         self.output_paper_combo.setCurrentText("A3")
@@ -197,42 +321,59 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.output_paper_combo, 3, 0)
 
         dim_box = QHBoxLayout()
+        dim_box.setSpacing(8)
         self.custom_w_input = QDoubleSpinBox()
         self.custom_w_input.setRange(50.0, 2000.0)
         self.custom_w_input.setSuffix(" mm")
         self.custom_w_input.setPrefix("L: ")
         self.custom_w_input.setValue(420.0)
-        self.custom_w_input.valueChanged.connect(lambda _v: self._debounce.start())
+        self.custom_w_input.valueChanged.connect(lambda _v: self._on_paper_dimensions_changed())
 
         self.custom_h_input = QDoubleSpinBox()
         self.custom_h_input.setRange(50.0, 2000.0)
         self.custom_h_input.setSuffix(" mm")
         self.custom_h_input.setPrefix("A: ")
         self.custom_h_input.setValue(297.0)
-        self.custom_h_input.valueChanged.connect(lambda _v: self._debounce.start())
+        self.custom_h_input.valueChanged.connect(lambda _v: self._on_paper_dimensions_changed())
 
-        dim_box.addWidget(self.custom_w_input)
-        dim_box.addWidget(self.custom_h_input)
-        grid.addWidget(QLabel("Dimensões personalizadas"), 2, 1)
+        dim_box.addWidget(self.custom_w_input, 1)
+        dim_box.addWidget(self.custom_h_input, 1)
         grid.addLayout(dim_box, 3, 1)
 
         marks_box = QHBoxLayout()
+        marks_box.setSpacing(14)
         self.crop_marks_check = QCheckBox("Marcas de corte")
         self.crop_marks_check.setChecked(True)
+        self.crop_marks_check.stateChanged.connect(
+            lambda _s: self.preview.set_show_crop_marks(self.crop_marks_check.isChecked())
+        )
         self.rotate_back_check = QCheckBox("Girar verso 180°")
         self.rotate_back_check.stateChanged.connect(
             lambda _s: self.preview.set_rotate_back_180(self.rotate_back_check.isChecked())
         )
         marks_box.addWidget(self.crop_marks_check)
         marks_box.addWidget(self.rotate_back_check)
-        grid.addWidget(QLabel("Acabamento"), 2, 2)
+        marks_box.addStretch()
         grid.addLayout(marks_box, 3, 2)
 
-        self.calculate_btn = QPushButton("Calcular imposição")
-        self.calculate_btn.clicked.connect(self.calculate)
-        grid.addWidget(self.calculate_btn, 3, 3)
+        self.manual_input = QLineEdit()
+        self.manual_input.setPlaceholderText("Ex.: 5,12 · vazio = ajuste automático")
+        self.manual_input.textChanged.connect(lambda _t: self._debounce.start())
+        grid.addWidget(self.manual_input, 3, 3)
 
-        cover_opts = QHBoxLayout()
+        grid.setColumnStretch(0, 2)
+        grid.setColumnStretch(1, 2)
+        grid.setColumnStretch(2, 2)
+        grid.setColumnStretch(3, 2)
+        controls_layout.addLayout(grid)
+
+        # Faixa suave para opções de capa e verso em branco
+        cover_strip = QFrame()
+        cover_strip.setObjectName("SubPanel")
+        cover_row = QHBoxLayout(cover_strip)
+        cover_row.setContentsMargins(12, 8, 12, 8)
+        cover_row.setSpacing(18)
+
         self.cover_lock_check = QCheckBox("Capa bloqueada (1.ª e última juntas)")
         self.cover_lock_check.setChecked(True)
         self.cover_lock_check.stateChanged.connect(lambda _s: self._debounce.start())
@@ -240,19 +381,33 @@ class MainWindow(QMainWindow):
         self.separate_cover_check = QCheckBox("Separar capa do miolo")
         self.separate_cover_check.stateChanged.connect(self._on_separate_cover_changed)
 
-        self.blank_inside_front_check = QCheckBox("Verso capa em branco (pág. 2)")
+        self.blank_inside_front_check = QCheckBox("Verso da capa em branco (pág. 2)")
         self.blank_inside_front_check.stateChanged.connect(lambda _s: self._debounce.start())
 
-        self.blank_inside_back_check = QCheckBox("Verso contracapa em branco")
+        self.blank_inside_back_check = QCheckBox("Verso da contracapa em branco")
         self.blank_inside_back_check.stateChanged.connect(lambda _s: self._debounce.start())
 
-        cover_opts.addWidget(self.cover_lock_check)
-        cover_opts.addWidget(self.separate_cover_check)
-        cover_opts.addWidget(self.blank_inside_front_check)
-        cover_opts.addWidget(self.blank_inside_back_check)
-        grid.addLayout(cover_opts, 4, 0, 1, 3)
+        cover_row.addWidget(self.cover_lock_check)
+        cover_row.addWidget(self.separate_cover_check)
+        cover_row.addWidget(self.blank_inside_front_check)
+        cover_row.addWidget(self.blank_inside_back_check)
+        cover_row.addStretch()
+        controls_layout.addWidget(cover_strip)
 
-        scope_box = QHBoxLayout()
+        # Linha inferior do Cartão 01: Escopo + ações
+        action_row = QHBoxLayout()
+        action_row.setSpacing(10)
+
+        scope_lbl = QLabel("Escopo")
+        scope_lbl.setObjectName("Muted")
+        action_row.addWidget(scope_lbl)
+
+        scope_track = QFrame()
+        scope_track.setObjectName("SegmentedTrack")
+        scope_box = QHBoxLayout(scope_track)
+        scope_box.setContentsMargins(3, 3, 3, 3)
+        scope_box.setSpacing(2)
+
         self.scope_group = QButtonGroup(self)
         self.scope_group.setExclusive(True)
 
@@ -262,82 +417,208 @@ class MainWindow(QMainWindow):
 
         for idx, btn in enumerate((self.scope_all_btn, self.scope_body_btn, self.scope_cover_btn)):
             btn.setCheckable(True)
-            btn.setObjectName("Secondary")
+            btn.setObjectName("Segment")
             self.scope_group.addButton(btn, idx)
             scope_box.addWidget(btn)
 
         self.scope_all_btn.setChecked(True)
         self.scope_group.idClicked.connect(self._on_scope_clicked)
-        grid.addLayout(scope_box, 4, 3)
-
-        grid.addWidget(QLabel("Brancas manuais (opcional):"), 5, 0)
-        self.manual_input = QLineEdit()
-        self.manual_input.setPlaceholderText("Ex.: 5,12 — deixar vazio para ajuste automático")
-        self.manual_input.textChanged.connect(lambda _t: self._debounce.start())
-        grid.addWidget(self.manual_input, 5, 1, 1, 2)
+        action_row.addWidget(scope_track)
+        action_row.addStretch()
 
         self.clear_btn = QPushButton("Limpar brancas manuais")
-        self.clear_btn.setObjectName("Secondary")
+        self.clear_btn.setObjectName("Outline")
         self.clear_btn.clicked.connect(self._clear_manual_blanks)
-        grid.addWidget(self.clear_btn, 5, 3)
+        action_row.addWidget(self.clear_btn)
+
+        self.calculate_btn = QPushButton("Calcular imposição")
+        self.calculate_btn.clicked.connect(self.calculate)
+        action_row.addWidget(self.calculate_btn)
+        controls_layout.addLayout(action_row)
 
         main.addWidget(controls)
 
-        self.summary = QLabel("Carregue um PDF ou introduza o número de páginas e clique em Calcular.")
-        self.summary.setWordWrap(True)
-        self.summary.setStyleSheet("background:#e8f1fb; padding:12px; border-radius:8px; color:#173b61;")
-        main.addWidget(self.summary)
+        # Faixa escura de métricas (SummaryBar)
+        summary_bar = QFrame()
+        summary_bar.setObjectName("SummaryBar")
+        summary_layout = QHBoxLayout(summary_bar)
+        summary_layout.setContentsMargins(20, 11, 20, 11)
+        summary_layout.setSpacing(16)
 
-        body = QHBoxLayout()
-        left = QVBoxLayout()
-        left.addWidget(QLabel("MAPA DE IMPOSIÇÃO"))
+        m1_box, self.metric_orig_val = self._make_dark_metric("páginas originais")
+        m2_box, self.metric_total_val = self._make_dark_metric("páginas totais")
+        m3_box, self.metric_sheets_val = self._make_dark_metric("folhas de miolo")
+        m4_box, self.metric_blanks_val = self._make_dark_metric("brancas")
+
+        summary_right = QVBoxLayout()
+        summary_right.setContentsMargins(4, 2, 4, 2)
+        summary_right.setSpacing(2)
+        self.summary_mode_lbl = QLabel("Grampo ao meio · Saída A3")
+        self.summary_mode_lbl.setObjectName("SummaryRightTitle")
+        self.summary_cover_lbl = QLabel("Capa bloqueada na folha 1")
+        self.summary_cover_lbl.setObjectName("SummaryRightSub")
+        summary_right.addWidget(self.summary_mode_lbl)
+        summary_right.addWidget(self.summary_cover_lbl)
+
+        summary_layout.addLayout(m1_box, 1)
+        summary_layout.addWidget(self._make_summary_divider())
+        summary_layout.addLayout(m2_box, 1)
+        summary_layout.addWidget(self._make_summary_divider())
+        summary_layout.addLayout(m3_box, 1)
+        summary_layout.addWidget(self._make_summary_divider())
+        summary_layout.addLayout(m4_box, 1)
+        summary_layout.addWidget(self._make_summary_divider())
+        summary_layout.addLayout(summary_right, 1)
+
+        main.addWidget(summary_bar)
+
+        self.warning_banner = QLabel()
+        self.warning_banner.setObjectName("WarningBanner")
+        self.warning_banner.setWordWrap(True)
+        self.warning_banner.setVisible(False)
+        main.addWidget(self.warning_banner)
+
+        # Área inferior em 2 cartões redimensionáveis (02 Mapa | 03 Pré-visualização)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+
+        # Cartão 02: Mapa de imposição
+        left_card = QFrame()
+        left_card.setObjectName("Card")
+        self._apply_card_shadow(left_card)
+        left = QVBoxLayout(left_card)
+        left.setContentsMargins(18, 14, 18, 14)
+        left.setSpacing(8)
+
+        c2_head = QHBoxLayout()
+        c2_head.setSpacing(10)
+        badge2 = QLabel("02")
+        badge2.setObjectName("StepBadge")
+        title2 = QLabel("Mapa de imposição")
+        title2.setObjectName("CardTitle")
+        self.sheets_pill = QLabel("6 folhas")
+        self.sheets_pill.setObjectName("TagPill")
+        c2_head.addWidget(badge2)
+        c2_head.addWidget(title2)
+        c2_head.addStretch()
+        c2_head.addWidget(self.sheets_pill)
+        left.addLayout(c2_head)
+
+        map_sub = QLabel("Frente e verso por folha, na ordem de impressão.")
+        map_sub.setObjectName("Muted")
+        left.addWidget(map_sub)
+
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Folha", "Cad.", "Frente (E | D)", "Verso (E | D)", "Creep"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setShowGrid(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.cellClicked.connect(self._on_row_selected)
-        self.table.setMinimumWidth(540)
-        left.addWidget(self.table)
-        body.addLayout(left, 5)
+        self.table.setMinimumWidth(420)
 
-        right = QVBoxLayout()
-        right.addWidget(QLabel("PRÉ-VISUALIZAÇÃO"))
+        header_view = self.table.horizontalHeader()
+        header_view.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header_view.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header_view.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header_view.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header_view.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        left.addWidget(self.table, 1)
+
+        legend = QLabel("E = esquerda  ·  D = direita")
+        legend.setObjectName("Muted")
+        left.addWidget(legend)
+
+        # Cartão 03: Pré-visualização
+        right_card = QFrame()
+        right_card.setObjectName("Card")
+        self._apply_card_shadow(right_card)
+        right = QVBoxLayout(right_card)
+        right.setContentsMargins(18, 14, 18, 14)
+        right.setSpacing(10)
+
+        c3_head = QHBoxLayout()
+        c3_head.setSpacing(10)
+        badge3 = QLabel("03")
+        badge3.setObjectName("StepBadge")
+        title3 = QLabel("Pré-visualização")
+        title3.setObjectName("CardTitle")
+        self.paper_pill = QLabel("A3 · 420 × 297 mm")
+        self.paper_pill.setObjectName("TagPill")
+        c3_head.addWidget(badge3)
+        c3_head.addWidget(title3)
+        c3_head.addStretch()
+        c3_head.addWidget(self.paper_pill)
+        right.addLayout(c3_head)
+
         self.preview = ImpositionPreview()
         right.addWidget(self.preview, 1)
 
         nav = QHBoxLayout()
+        nav.setSpacing(10)
         self.prev_btn = QPushButton("← Anterior")
-        self.prev_btn.setObjectName("Secondary")
+        self.prev_btn.setObjectName("Outline")
         self.prev_btn.clicked.connect(lambda: self.change_sheet(-1))
+
         self.sheet_label = QLabel("Folha — / —")
         self.sheet_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.sheet_label.setObjectName("Muted")
+
         self.next_btn = QPushButton("Seguinte →")
-        self.next_btn.setObjectName("Secondary")
+        self.next_btn.setObjectName("Outline")
         self.next_btn.clicked.connect(lambda: self.change_sheet(1))
 
+        side_track = QFrame()
+        side_track.setObjectName("SegmentedTrack")
+        side_box = QHBoxLayout(side_track)
+        side_box.setContentsMargins(3, 3, 3, 3)
+        side_box.setSpacing(2)
+
+        self.side_group = QButtonGroup(self)
+        self.side_group.setExclusive(True)
         self.front_btn = QPushButton("Frente")
-        self.front_btn.setObjectName("Secondary")
+        self.front_btn.setObjectName("Segment")
+        self.front_btn.setCheckable(True)
+        self.front_btn.setChecked(True)
         self.front_btn.clicked.connect(lambda: self.preview.set_side("front"))
 
         self.back_btn = QPushButton("Verso")
-        self.back_btn.setObjectName("Secondary")
+        self.back_btn.setObjectName("Segment")
+        self.back_btn.setCheckable(True)
         self.back_btn.clicked.connect(lambda: self.preview.set_side("back"))
 
-        nav.addWidget(self.prev_btn)
-        nav.addWidget(self.sheet_label, 1)
-        nav.addWidget(self.next_btn)
-        nav.addWidget(self.front_btn)
-        nav.addWidget(self.back_btn)
-        right.addLayout(nav)
-        body.addLayout(right, 6)
-        main.addLayout(body, 1)
+        self.side_group.addButton(self.front_btn)
+        self.side_group.addButton(self.back_btn)
+        side_box.addWidget(self.front_btn)
+        side_box.addWidget(self.back_btn)
 
-        footer = QLabel("BOOKLET PLANNER • Imposição gráfica • Faça sempre uma prova física antes da produção.")
-        footer.setObjectName("Muted")
-        main.addWidget(footer)
+        nav.addWidget(self.prev_btn)
+        nav.addStretch()
+        nav.addWidget(self.sheet_label)
+        nav.addStretch()
+        nav.addWidget(self.next_btn)
+        nav.addWidget(side_track)
+        right.addLayout(nav)
+
+        splitter.addWidget(left_card)
+        splitter.addWidget(right_card)
+        splitter.setSizes([470, 760])
+        main.addWidget(splitter, 1)
+
+        # Rodapé
+        footer_row = QHBoxLayout()
+        footer_left = QLabel("BOOKLET PLANNER / IMPOSIÇÃO GRÁFICA")
+        footer_left.setObjectName("FooterTag")
+        footer_right = QLabel("Faça sempre uma prova física antes da produção.")
+        footer_right.setObjectName("Muted")
+        footer_row.addWidget(footer_left)
+        footer_row.addStretch()
+        footer_row.addWidget(footer_right)
+        main.addLayout(footer_row)
 
         self._update_custom_paper_ui()
+        self._sync_preview_paper_size()
         self._on_binding_changed()
 
     def _clear_manual_blanks(self):
@@ -371,7 +652,21 @@ class MainWindow(QMainWindow):
 
     def _on_paper_changed(self):
         self._update_custom_paper_ui()
+        self._sync_preview_paper_size()
         self._debounce.start()
+
+    def _on_paper_dimensions_changed(self):
+        self._sync_preview_paper_size()
+        self._debounce.start()
+
+    def _sync_preview_paper_size(self):
+        paper = self.output_paper_combo.currentText()
+        if paper == "Personalizado":
+            w_mm, h_mm = self.custom_w_input.value(), self.custom_h_input.value()
+        else:
+            w_mm, h_mm = PAPER_SIZES_MM[paper]
+        self.preview.set_paper_size_mm(w_mm, h_mm)
+        self.paper_pill.setText(f"{paper} · {w_mm:.0f} × {h_mm:.0f} mm")
 
     def _on_scope_clicked(self, btn_id: int):
         if btn_id in (1, 2) and not self.separate_cover_check.isChecked():
@@ -410,6 +705,18 @@ class MainWindow(QMainWindow):
             and self.pdf_page_count is not None
             and self.page_count == self.pdf_page_count
         )
+
+    def _update_export_button_state(self, busy: bool = False):
+        can_export = not busy and self._can_export_imposed_pdf()
+        self.generate_imposed_btn.setEnabled(can_export)
+        if not self.pdf_path:
+            self.generate_imposed_btn.setToolTip("Carregue um PDF original para habilitar a exportação imposta.")
+        elif self.pdf_page_count != self.page_count:
+            self.generate_imposed_btn.setToolTip(
+                f"O PDF carregado tem {self.pdf_page_count} págs., mas o cálculo está para {self.page_count} págs."
+            )
+        else:
+            self.generate_imposed_btn.setToolTip("Exportar o PDF imposto pronto para impressão.")
 
     def load_pdf(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -461,32 +768,39 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Dados inválidos", str(exc))
             return
 
-        paper_desc = self._paper_display_label()
+        paper_name = self.output_paper_combo.currentText()
         cover_info = self.data.get("cover")
-        cover_txt = (
-            f"Capa separada ({page_label(cover_info['back_cover'])} | {page_label(cover_info['front_cover'])}, "
-            f"lombada {cover_info['spine_mm']:.1f} mm)"
+        cover_short = (
+            f"Capa separada · lombada {cover_info['spine_mm']:.1f} mm"
             if cover_info
-            else ("Capa bloqueada na Folha 1" if self.cover_lock_check.isChecked() else "Capa integrada")
+            else ("Capa bloqueada na folha 1" if self.cover_lock_check.isChecked() else "Capa integrada ao miolo")
         )
 
-        mismatch_warn = ""
+        self.metric_orig_val.setText(str(self.page_count))
+        self.metric_total_val.setText(str(self.data["total_pages"]))
+        sheet_total = len(self.data["sheets"])
+        self.metric_sheets_val.setText(str(sheet_total))
+        self.metric_blanks_val.setText(str(self.data["blank_count"]))
+
+        binding_short = "Grampo ao meio" if not is_perfect else "Lombada quadrada"
+        self.summary_mode_lbl.setText(f"{binding_short} · Saída {paper_name}")
+        self.summary_cover_lbl.setText(cover_short)
+
+        self.sheets_pill.setText(f"{sheet_total} {'folha' if sheet_total == 1 else 'folhas'}")
+        self._sync_preview_paper_size()
+
         if self.pdf_path and self.pdf_page_count is not None and self.page_count != self.pdf_page_count:
-            mismatch_warn = (
-                f"<br><span style='color:#b45309;'>Aviso: o PDF carregado tem {self.pdf_page_count} páginas "
-                f"(diferente das {self.page_count} páginas configuradas). Ajuste a contagem ou carregue outro PDF para gerar o PDF imposto.</span>"
+            self.warning_banner.setText(
+                f"Aviso: o PDF carregado tem {self.pdf_page_count} páginas, mas a contagem configurada é "
+                f"{self.page_count}. Ajuste o número de páginas ou carregue outro PDF para exportar."
             )
-
-        self.summary.setText(
-            f"<b>{self.page_count}</b> páginas originais • <b>{self.data['total_pages']}</b> páginas totais "
-            f"• <b>{len(self.data['sheets'])}</b> folhas de miolo • <b>{self.data['blank_count']}</b> branca(s). "
-            f"Modo: <b>{self.binding_combo.currentText()}</b> • {cover_txt} • Saída: <b>{paper_desc}</b>."
-            f"{mismatch_warn}"
-        )
+            self.warning_banner.setVisible(True)
+        else:
+            self.warning_banner.setVisible(False)
 
         self._refresh_scope_view()
         self.export_btn.setEnabled(True)
-        self.generate_imposed_btn.setEnabled(self._can_export_imposed_pdf())
+        self._update_export_button_state()
 
     def _refresh_scope_view(self):
         if not self.data:
@@ -535,6 +849,8 @@ class MainWindow(QMainWindow):
                     item = QTableWidgetItem(value)
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     self.table.setItem(row, col, item)
+            if rows:
+                self.table.selectRow(0)
         finally:
             self.table.blockSignals(False)
             self.table.setUpdatesEnabled(True)
@@ -590,7 +906,7 @@ class MainWindow(QMainWindow):
         self.load_pdf_btn.setEnabled(not busy)
         self.calculate_btn.setEnabled(not busy)
         self.export_btn.setEnabled(not busy and bool(self.data))
-        self.generate_imposed_btn.setEnabled(not busy and self._can_export_imposed_pdf())
+        self._update_export_button_state(busy=busy)
 
     def export_report_pdf(self):
         if not self.data:

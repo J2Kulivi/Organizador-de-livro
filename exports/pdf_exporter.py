@@ -28,10 +28,33 @@ def _build_sheet_diagram(sheet_data: dict, width_mm: float = 170.0) -> Drawing:
         h = 20 * mm
 
         d.add(Rect(x0, y0, w, h, strokeColor=colors.HexColor("#334155"), fillColor=colors.white, strokeWidth=0.8))
-        d.add(Line(x0 + w / 2, y0, x0 + w / 2, y0 + h, strokeColor=colors.HexColor("#94a3b8"), strokeDashArray=[3, 2]))
+
+        is_cover = bool(sheet_data.get("is_cover"))
+        spine_mm = float(sheet_data.get("spine_mm", 0.0))
+        if is_cover and spine_mm > 0:
+            spine_draw_w = min(w * 0.16, max(2.5 * mm, (spine_mm / 30.0) * (w * 0.16)))
+            sx = x0 + (w - spine_draw_w) / 2.0
+            d.add(
+                Rect(
+                    sx,
+                    y0,
+                    spine_draw_w,
+                    h,
+                    strokeColor=colors.HexColor("#64748b"),
+                    fillColor=colors.HexColor("#e2e8f0"),
+                    strokeDashArray=[2, 2],
+                    strokeWidth=0.5,
+                )
+            )
+            left_center_x = x0 + (sx - x0) / 2.0
+            right_center_x = sx + spine_draw_w + ((x0 + w) - (sx + spine_draw_w)) / 2.0
+        else:
+            d.add(Line(x0 + w / 2, y0, x0 + w / 2, y0 + h, strokeColor=colors.HexColor("#94a3b8"), strokeDashArray=[3, 2]))
+            left_center_x = x0 + w * 0.25
+            right_center_x = x0 + w * 0.75
 
         left_p, right_p = sheet_data[side]
-        if sheet_data.get("is_cover"):
+        if is_cover:
             label_side = "CAPA (EXTERIOR)" if side == "front" else "CAPA (VERSO)"
             title_txt = label_side
         else:
@@ -39,8 +62,26 @@ def _build_sheet_diagram(sheet_data: dict, width_mm: float = 170.0) -> Drawing:
             title_txt = f"Folha {sheet_data['sheet']} — {label_side}"
 
         d.add(String(x0, y0 + h + 2 * mm, title_txt, fontSize=7, fillColor=colors.HexColor("#173b61")))
-        d.add(String(x0 + w * 0.22, y0 + h * 0.45, str(left_p), fontSize=8, fillColor=colors.HexColor("#0f172a")))
-        d.add(String(x0 + w * 0.72, y0 + h * 0.45, str(right_p), fontSize=8, fillColor=colors.HexColor("#0f172a")))
+        d.add(
+            String(
+                left_center_x,
+                y0 + h * 0.43,
+                str(left_p),
+                fontSize=8,
+                textAnchor="middle",
+                fillColor=colors.HexColor("#0f172a"),
+            )
+        )
+        d.add(
+            String(
+                right_center_x,
+                y0 + h * 0.43,
+                str(right_p),
+                fontSize=8,
+                textAnchor="middle",
+                fillColor=colors.HexColor("#0f172a"),
+            )
+        )
 
     return d
 
@@ -115,11 +156,12 @@ def export_imposition_pdf(
             c_back = f"{in_left} | {in_right}"
         else:
             c_back = "—"
-        spine_txt = f"{cover_info.get('spine_mm', 0.0):.2f} mm"
-        rows.append(["Capa", c_front, c_back, spine_txt])
+        spine_val = float(cover_info.get("spine_mm", 0.0))
+        rows.append(["Capa", c_front, c_back, f"{spine_val:.2f} mm"])
         diagram_entries.append({
             "sheet": "Capa",
             "is_cover": True,
+            "spine_mm": spine_val,
             "front": [cover_info["back_cover"], cover_info["front_cover"]],
             "back": [cover_info.get("inside_front") or "—", cover_info.get("inside_back") or "—"],
         })
